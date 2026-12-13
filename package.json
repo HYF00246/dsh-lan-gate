@@ -1,7 +1,7 @@
 {
   "name": "dsh-lan-gate",
   "version": "0.2.0",
-  "description": "在电脑移动热点的局域网内，用手机浏览器访问并操控 DeepSeek Harness Web GUI；带 DSH 界面内的悬浮开关。",
+  "description": "在电脑移动热点的局域网内，用手机扫码或打开地址操控 DeepSeek Harness Web GUI；带界面右下角的悬浮开关。",
   "keywords": [
     "dsh",
     "dsh-plugin",

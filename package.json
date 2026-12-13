@@ -1,6 +1,6 @@
 {
   "name": "dsh-lan-gate",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "在电脑移动热点的局域网内，用手机浏览器访问并操控 DeepSeek Harness Web GUI；带 DSH 界面内的悬浮开关。",
   "keywords": [
     "dsh",
@@ -16,13 +16,14 @@
   "files": [
     "lib",
     "assets",
+    "vendor",
     "cordis.patch.yml",
     "README.md",
     "LICENSE"
   ],
   "license": "MIT",
   "engines": {
-    "dsh": "^0.2.1-rc.5"
+    "dsh": "^0.3.0-rc.1"
   },
   "scripts": {
     "test": "node --test"

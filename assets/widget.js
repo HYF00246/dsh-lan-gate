@@ -232,8 +232,16 @@
 		title.style.cssText = "font-size:16px;font-weight:700;margin-bottom:6px"
 
 		var hint = document.createElement("div")
-		hint.textContent = "手机连上电脑的移动热点后，用浏览器打开："
+		hint.textContent = "手机连上电脑的移动热点后，扫码或手动打开："
 		hint.style.cssText = "color:#4b5563;margin-bottom:10px"
+
+		// 二维码由 Host 侧生成（/__lan_gate/qr.svg），手机直接扫
+		var qr = document.createElement("img")
+		qr.src = "/__lan_gate/qr.svg"
+		qr.alt = "手机访问地址二维码"
+		qr.width = 168
+		qr.height = 168
+		qr.style.cssText = "display:block;margin:0 auto 12px;width:168px;height:168px;border-radius:8px;background:#fff"
 
 		var urlBox = document.createElement("div")
 		urlBox.textContent = url
@@ -271,6 +279,7 @@
 
 		card.appendChild(title)
 		card.appendChild(hint)
+		card.appendChild(qr)
 		card.appendChild(urlBox)
 		card.appendChild(copy)
 		card.appendChild(close)

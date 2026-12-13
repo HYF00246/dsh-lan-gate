@@ -6,13 +6,12 @@ import {
 	createProxyServer,
 	filterResponseHeaders,
 	isForwardablePath,
-	mergeCookie,
 	pathOf,
 	rewriteRequestHeaders,
 } from "../lib/proxy.js"
 
 const AUTHORITY = "127.0.0.1:54362"
-const COOKIE = "dsh-auth-abc=xyz"
+const SECRET = "test-secret"
 
 test("isForwardablePath 只放行代理需要的路径", () => {
 	assert.equal(isForwardablePath("/"), true)
@@ -33,31 +32,31 @@ test("isForwardablePath 只放行代理需要的路径", () => {
 test("pathOf 解析 pathname，非法输入返回空串", () => {
 	assert.equal(pathOf("/api/remote.mux?x=1"), "/api/remote.mux")
 	assert.equal(pathOf(undefined), "/")
-	assert.equal(pathOf("http://x/"), "/")
 })
 
-test("mergeCookie 丢弃客户端的 dsh-auth-*，保留其它 Cookie", () => {
-	assert.equal(mergeCookie(undefined, COOKIE), COOKIE)
-	assert.equal(mergeCookie("a=1; dsh-auth-old=bad; b=2", COOKIE), "a=1; b=2; dsh-auth-abc=xyz")
-	assert.equal(mergeCookie("  ", COOKIE), COOKIE)
-})
-
-test("rewriteRequestHeaders：改写 Host/Origin、删除 Sec-Fetch-Site、注入 Cookie", () => {
+test("rewriteRequestHeaders：改写 Host/Origin、删除 Sec-Fetch-Site、注入私密头", () => {
 	const out = rewriteRequestHeaders({
 		host: "192.168.137.1:18080",
 		origin: "http://192.168.137.1:18080",
 		"sec-fetch-site": "same-origin",
 		referer: "http://192.168.137.1:18080/s/1",
-		cookie: "dsh-auth-old=bad; theme=dark",
 		accept: "text/html",
-	}, { authority: AUTHORITY, cookie: COOKIE })
+	}, { authority: AUTHORITY, secret: SECRET })
 
 	assert.equal(out.host, AUTHORITY)
 	assert.equal(out.origin, `http://${AUTHORITY}`)
 	assert.equal(out["sec-fetch-site"], undefined)
 	assert.equal(out.referer, `http://${AUTHORITY}/s/1`)
-	assert.equal(out.cookie, `theme=dark; ${COOKIE}`)
 	assert.equal(out.accept, "text/html")
+	assert.equal(out["x-lan-gate-key"], SECRET)
+})
+
+test("rewriteRequestHeaders：丢弃客户端自带私密头（防伪造）", () => {
+	const out = rewriteRequestHeaders({
+		"x-lan-gate-key": "forged",
+		accept: "text/html",
+	}, { authority: AUTHORITY, secret: SECRET })
+	assert.equal(out["x-lan-gate-key"], SECRET)
 })
 
 test("rewriteRequestHeaders：普通请求丢掉逐跳头", () => {
@@ -69,7 +68,7 @@ test("rewriteRequestHeaders：普通请求丢掉逐跳头", () => {
 		te: "trailers",
 		trailer: "x",
 		"proxy-authorization": "x",
-	}, { authority: AUTHORITY, cookie: COOKIE })
+	}, { authority: AUTHORITY, secret: SECRET })
 
 	for (const key of ["connection", "keep-alive", "proxy-connection", "transfer-encoding", "te", "trailer", "proxy-authorization"]) {
 		assert.equal(out[key], undefined, `${key} 不应转发`)
@@ -87,7 +86,7 @@ test("rewriteRequestHeaders：upgrade 请求保留 Connection/Upgrade/Sec-WebSoc
 		"sec-websocket-extensions": "permessage-deflate",
 		"sec-fetch-site": "same-origin",
 		"proxy-connection": "keep-alive",
-	}, { authority: AUTHORITY, cookie: COOKIE, upgrade: true })
+	}, { authority: AUTHORITY, secret: SECRET, upgrade: true })
 
 	assert.equal(out.connection, "Upgrade")
 	assert.equal(out.upgrade, "websocket")
@@ -98,7 +97,7 @@ test("rewriteRequestHeaders：upgrade 请求保留 Connection/Upgrade/Sec-WebSoc
 	assert.equal(out["sec-fetch-site"], undefined)
 	assert.equal(out["proxy-connection"], undefined)
 	assert.equal(out.host, AUTHORITY)
-	assert.equal(out.cookie, COOKIE)
+	assert.equal(out["x-lan-gate-key"], SECRET)
 })
 
 test("filterResponseHeaders：丢掉逐跳头与 Set-Cookie", () => {
@@ -119,12 +118,8 @@ test("filterResponseHeaders：丢掉逐跳头与 Set-Cookie", () => {
 
 test("close() 在仍有活跃连接时也能及时返回（不会卡在 stopping）", async () => {
 	const { server, close } = createProxyServer({
-		upstream: {
-			async get() {
-				return { origin: "http://127.0.0.1:1", authority: "127.0.0.1:1", host: "127.0.0.1", port: 1, cookie: "dsh-auth-x=y" }
-			},
-			invalidate() {},
-		},
+		webServer: { getOrigin: () => "http://127.0.0.1:1" },
+		secret: SECRET,
 	})
 
 	await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve))

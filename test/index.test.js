@@ -37,9 +37,9 @@ function makeFakeContext(services) {
 			disposers.push(dispose)
 			return dispose
 		},
-		on(event, listener) {
+		on(event, listener, options) {
 			const set = listeners.get(event) ?? new Set()
-			set.add(listener)
+			set.add({ listener, options })
 			listeners.set(event, set)
 			return () => set.delete(listener)
 		},
@@ -59,7 +59,7 @@ function makeFakeContext(services) {
 		 * @returns {object[]}
 		 */
 		collect(table) {
-			for (const listener of listeners.get("webserver/index-inject") ?? []) listener(table)
+			for (const entry of listeners.get("webserver/index-inject") ?? []) entry.listener(table)
 			return table
 		},
 	}
@@ -67,7 +67,7 @@ function makeFakeContext(services) {
 
 /**
  * 造一个假的 webServer 服务。
- * @param {object} routes - 路由表。
+ * @param {Map<string, object>} routes - 路由表。
  * @returns {object}
  */
 function makeWebServer(routes) {
@@ -112,15 +112,21 @@ test("插件导出名与默认配置", () => {
 	assert.throws(() => normalizeConfig({ port: "abc" }), /1-65535/u)
 })
 
-test("apply() 注册注入行、三条路由，并能真正开关监听", async () => {
+test("apply() 注册注入行、四条路由，并能真正开关监听", async () => {
 	const services = {}
 	const fake = makeFakeContext(services)
 	services.webServer = makeWebServer(fake.routes)
-	services.connection = { authenticatedUrl: (base) => `${base}?token=test` }
+	services.connection = {
+		createPeer: () => ({ dispose: async () => {} }),
+		authentication: { register: () => async () => {} },
+	}
 
 	apply(fake.ctx, { listenHost: "127.0.0.1", port: 18081, widget: true })
 
-	// ① 注入行：去重生效
+	// ① 注入行：去重生效，且以 global 订阅
+	const entries = [...(fake.listeners.get("webserver/index-inject") ?? [])]
+	assert.equal(entries.length, 1)
+	assert.deepEqual(entries[0].options, { global: true })
 	const table = []
 	fake.collect(table)
 	fake.collect(table)
@@ -130,10 +136,10 @@ test("apply() 注册注入行、三条路由，并能真正开关监听", async 
 	assert.match(table[0].text, /\/__lan_gate\/widget\.js/u)
 	assert.match(table[0].text, /onerror=function\(\)\{\}/u)
 
-	// ② 三条路由
+	// ② 四条路由
 	assert.deepEqual(
 		[...fake.routes.keys()].sort(),
-		["/__lan_gate/state", "/__lan_gate/toggle", "/__lan_gate/widget.js"],
+		["/__lan_gate/qr.svg", "/__lan_gate/state", "/__lan_gate/toggle", "/__lan_gate/widget.js"],
 	)
 
 	// ③ 通过路由真正打开监听
@@ -166,7 +172,15 @@ test("apply() 注册注入行、三条路由，并能真正开关监听", async 
 })
 
 test("widget=false 时不注册注入行", () => {
-	const fake = makeFakeContext({ webServer: makeWebServer(new Map()), connection: {} })
+	const fake = makeFakeContext({})
+	fake.ctx.inject = (_deps, callback) => callback({
+		webServer: makeWebServer(new Map()),
+		connection: {
+			createPeer: () => ({ dispose: async () => {} }),
+			authentication: { register: () => async () => {} },
+		},
+		effect() {},
+	})
 	apply(fake.ctx, { listenHost: "127.0.0.1", port: 18082, widget: false })
 	const table = []
 	fake.collect(table)

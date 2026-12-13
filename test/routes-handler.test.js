@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { Readable } from "node:stream"
 import test from "node:test"
 
-import { registerRoutes, STATE_PATH, TOGGLE_PATH, WIDGET_PATH } from "../lib/routes.js"
+import { QR_PATH, registerRoutes, STATE_PATH, TOGGLE_PATH, WIDGET_PATH } from "../lib/routes.js"
 
 const CONFIG = { listenHost: "192.168.137.1", port: 18080 }
 const LOOPBACK = { host: "127.0.0.1:54362" }
@@ -64,12 +64,24 @@ const gate = {
 	},
 }
 
-test("注册三条路由，且可注销", () => {
+test("注册四条路由，且可注销", () => {
 	const { ctx, routes } = makeContext()
 	const disposers = registerRoutes(ctx, { gate, config: CONFIG })
-	assert.deepEqual([...routes.keys()].sort(), [STATE_PATH, TOGGLE_PATH, WIDGET_PATH].sort())
+	assert.deepEqual(
+		[...routes.keys()].sort(),
+		[STATE_PATH, TOGGLE_PATH, WIDGET_PATH, QR_PATH].sort(),
+	)
 	for (const dispose of disposers) dispose()
 	assert.equal(routes.size, 0)
+})
+
+test("匿名路由与受保护路由的 auth 声明正确", () => {
+	const { ctx, routes } = makeContext()
+	registerRoutes(ctx, { gate, config: CONFIG })
+	assert.equal(routes.get(WIDGET_PATH).auth, "anonymous")
+	assert.equal(routes.get(QR_PATH).auth, "anonymous")
+	assert.equal(routes.get(STATE_PATH).auth, "required")
+	assert.equal(routes.get(TOGGLE_PATH).auth, "required")
 })
 
 test("GET /__lan_gate/state 返回开关状态", async () => {
@@ -136,4 +148,15 @@ test("GET /__lan_gate/widget.js 返回开关脚本", async () => {
 	assert.match(String(res.headers["content-type"]), /javascript/u)
 	assert.match(res.body, /__dshLanGateWidget/u)
 	assert.match(res.body, /__lan_gate\/toggle/u)
+})
+
+test("GET /__lan_gate/qr.svg 返回二维码 SVG", async () => {
+	const { ctx, routes } = makeContext()
+	registerRoutes(ctx, { gate, config: CONFIG })
+	const res = makeResponse()
+	await routes.get(QR_PATH).handler(makeRequest(), res)
+	assert.equal(res.statusCode, 200)
+	assert.match(String(res.headers["content-type"]), /image\/svg\+xml/u)
+	assert.match(res.body, /^<svg/u)
+	assert.ok(res.body.length > 200, "SVG 内容太短")
 })

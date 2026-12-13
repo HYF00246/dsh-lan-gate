@@ -5,7 +5,8 @@
 
 DSH 界面右下角有一个悬浮开关：**需要时点开，不用时点掉**。关掉后端口立即释放，局域网里谁也连不进来。
 
-> ✅ **状态：P1 已完成并在真机验证。** 手机经热点访问、操控 DSH 已实测通过（HTTP + WebSocket）。
+> ✅ **状态：已在 DSH 0.3.0-rc.1 上验证。** 手机经热点访问、操控 DSH 已实测通过（HTTP + WebSocket），
+> 开启提示含二维码。
 
 ---
 
@@ -31,7 +32,7 @@ DSH 界面右下角有一个悬浮开关：**需要时点开，不用时点掉**
 ```
 手机浏览器 ──HTTP / WebSocket──▶ 192.168.137.1:18080
                                       │  插件自带的代理
-                                      │  改写 Host / Origin，代持一份合法 Cookie
+                                      │  改写 Host / Origin，注入私密头
                                       ▼
                                 127.0.0.1:54362
                                 DSH 自带 web server（鉴权照常生效）
@@ -39,10 +40,14 @@ DSH 界面右下角有一个悬浮开关：**需要时点开，不用时点掉**
 
 几个关键点：
 
-1. DSH 的 web 服务只监听 loopback，并且有认证（每进程随机 token → 签名 Cookie）。
-   所以**简单的端口转发是行不通的**，裸转发只会拿到 `401 dsh web authentication required`。
-2. 插件跑在 DSH 进程内，可以用官方 API 换到那份 Cookie，替手机「代持」——**没有绕过或关闭 DSH 的任何校验**。
-3. 前端不写死地址（`<base href="./">` + 相对 WebSocket），所以手机经代理访问时，所有资源自然指向热点地址。
+1. DSH 的 web 服务只监听 loopback，且路由默认要求认证（0.3 起）。
+   所以**简单的端口转发是行不通的**，裸转发只会被拒。
+2. 插件不伪造也不复用 Cookie：启动时用 `connection.createPeer()` 创建一个 owner Peer，
+   并注册一个认证 Provider，**只认代理注入的 `x-lan-gate-key` 私密头**
+   （进程内随机生成；客户端自带的同名头会被代理剥掉，无法伪造）。
+   这只是给代理一个合法身份，**没有绕过或关闭 DSH 的任何校验**。
+3. 前端不写死地址（`<base href="./">` + 相对 WebSocket），所以手机经代理访问时，
+   所有资源自然指向热点地址；电脑端页面走 DSH 自己的 `dsh-app://` 桥接到本机服务。
 4. WebSocket 只有一条（`/api/remote.mux`），代理做双向透传；不设任何空闲超时，否则会打断流式输出。
 
 ## 环境要求
@@ -163,7 +168,7 @@ DSH 客户端此时进入"断线重连"状态，期间你在手机上输入的�
 
 - 只监听 `192.168.137.1`（热点网卡），不监听 `0.0.0.0`，其他网络接口完全无感知
 - 关闭开关后不监听任何端口
-- DSH 自身的浏览器鉴权完全保留（插件只是代持 Cookie，不是绕过）
+- DSH 自身的鉴权完全保留（插件只是给自己签发一个合法 Peer，不是绕过）
 - 代理层做了路径白名单，`/connect`（会签发 API 凭据）被显式拒绝
 
 想加密码/设备白名单，可以在本插件前叠一层认证，不需要改架构。
@@ -195,11 +200,15 @@ DSH 客户端此时进入"断线重连"状态，期间你在手机上输入的�
 ├─ lib/                # 插件实现（ESM，无构建步骤、零运行时依赖）
 │  ├─ index.js         #   入口：注入按钮 → 注册路由 → 生命周期
 │  ├─ gate.js          #   开关状态机与监听
-│  ├─ proxy.js         #   HTTP / WebSocket 反向代理
-│  ├─ auth.js          #   启动 token → 签名 Cookie 的获取与续期
-│  └─ routes.js        #   /__lan_gate/* 三个精确路由
+│  ├─ proxy.js         #   HTTP / WebSocket 反向代理（改写头 + 注入私密头）
+│  ├─ identity.js      #   owner Peer + 只认私密头的认证 Provider
+│  ├─ qr.js            #   二维码 SVG（基于 vendor/qrcode.cjs）
+│  └─ routes.js        #   /__lan_gate/{widget.js,qr.svg,state,toggle}
 ├─ assets/
 │  └─ widget.js        # 悬浮开关（原生 JS，无框架）
+├─ vendor/
+│  ├─ qrcode.cjs       # qrcode-generator 1.4.4（MIT，见 NOTICE.md）
+│  └─ NOTICE.md        # 第三方代码来源与许可
 └─ test/               # node --test
 ```
 
@@ -208,6 +217,7 @@ DSH 客户端此时进入"断线重连"状态，期间你在手机上输入的�
 - 插件用 `link:` 方式安装，desktop host 默认开 HMR，改代码一般会在重组合时热替换
 - 但**注入表是宿主启动时的快照**，改按钮相关代码需要重启 DSH
 - 上游地址不要写死：用 `ctx.webServer.getOrigin()`，并在端口绑定前做好重试
+- **DSH 升级后**要检查 `engines.dsh` 是否覆盖新版本，否则插件会在启动时被跳过
 
 跑测试：
 
